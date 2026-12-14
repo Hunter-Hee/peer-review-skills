@@ -1,0 +1,39 @@
+---
+name: check-references
+description: Audit biomedical manuscript references for structural integrity, retractions (via CrossRef/PubMed), misattribution, and missing citations for academic peer review. Use only when explicitly auditing manuscript references or invoked by /peer-review.
+---
+
+# Axis 4: Reference Integrity & Misattribution Audit
+
+Audit all in-text citations and the reference list. This Axis is **record-only (0 score deduction)**, except that any **retracted reference** must be flagged with `"is_retracted_ref": true` so `/peer-review` highlights it at the top of the QA Report.
+
+Consult `review-standards` for Evidence Anchor rules.
+
+## Process
+
+1. **Run the deterministic + online audit script (mandatory)**:
+   Execute `audit_references.py <work_dir>/manuscript.md` using the script path passed by `/peer-review` (or `../peer-review/scripts/audit_references.py` relative to this skill directory when invoked standalone), with online verification enabled by default (never pass `--offline` unless the environment has no network). Read the generated `reference_audit.json`.
+2. **Report all deterministic structural defects** from `structural_audit`:
+   - `missing_in_reference_list`: cited in text but absent from the reference list (`MAJOR` severity tag for visibility, 0 deduction).
+   - `uncited_in_text`: listed in References but never cited (`MINOR`).
+   - `out_of_order_first_appearance`: first appearance not strictly sequential (`MINOR`).
+   - `duplicate_references`: same DOI or duplicate entry (`MINOR`).
+3. **Report all retraction & reliability alerts** from `retracted_alerts` and `online_results`:
+   - Any reference flagged as Retracted or Expression of Concern by CrossRef or PubMed → record Finding with `"is_retracted_ref": true`, citing exact `Ref [N]`, `[Pxxx]` where it is cited, DOI/PMID, and retraction note.
+   - Flag preprints that already have a formal published version, or clearly outdated clinical guidelines/epidemiological stats when newer editions exist (`ADVISORY`).
+   - Flag abnormal self-citation or single-journal/single-author clustering (`ADVISORY`).
+4. **Audit misattribution (`误引`) using fetched PubMed abstracts**:
+   - Compare in-text claims (at each `cited_in_pids`) against `matched_title` and fetched `abstract` in `reference_audit.json`.
+   - Prioritize core mechanistic claims, epidemiological statistics, clinical guidelines, and diagnostic/grading criteria.
+   - Clear mismatch in population, study design, direction of effect, or author-citation pairing → quote the Manuscript sentence, `Ref [N]`, and what the cited abstract actually supports (`MAJOR`).
+   - If the abstract/title is insufficient (or `online_status` is offline) to settle a suspicious claim, mark `VERIFY` — never guess full-text content.
+5. **Audit missing citations (`漏引`)**:
+   - Scan Introduction, Methods, and Discussion for external epidemiological figures, prior findings, mechanistic assertions, diagnostic criteria, guidelines, scales, or reused/adapted figures lacking a citation.
+   - Check multi-study phrasing ("several studies", "previous reports") to confirm multiple studies are actually cited.
+   - Exempt established common knowledge, the Manuscript's own results, and clearly labeled author hypotheses (unless resting on an uncited prior premise).
+
+## Completion Criterion
+
+`reference_audit.json` has been generated and inspected, all structural defects and retraction alerts are reported, and key claims have been checked against fetched abstracts. End with:
+- **Online Verification Summary**: `online_status`, total refs checked, verified count, retracted count, not-found count.
+- **Findings JSON block**: array of objects with keys `axis` (`"references"`), `rule_id`, `rule_name`, `severity`, `dedup_key`, `anchor`, `finding`, `is_retracted_ref`.

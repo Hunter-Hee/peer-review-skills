@@ -1,0 +1,3 @@
+interface:
+  display_name: Check Results & Claims
+  short_description: Audit biomedical manuscript statistical reporting and claim-to-evidence alignment.

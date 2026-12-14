@@ -1,0 +1,3 @@
+interface:
+  display_name: Check References
+  short_description: Audit biomedical manuscript references for structural integrity, retractions, and misattribution.

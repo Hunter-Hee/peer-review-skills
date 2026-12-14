@@ -1,0 +1,3 @@
+interface:
+  display_name: Check Data Integrity
+  short_description: Audit biomedical manuscript data reliability, arithmetic, and figure-table consistency.

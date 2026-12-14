@@ -1,0 +1,3 @@
+interface:
+  display_name: Peer Review QA
+  short_description: Four-axis biomedical manuscript peer-review QA on Word (.docx) with 100-point scoring and Chinese report.
