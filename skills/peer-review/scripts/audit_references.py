@@ -87,7 +87,7 @@ def _split_body_and_references(md_text: str) -> tuple[list[tuple[str, str]], lis
                     body_paras.append((pid, title))
                 continue
 
-        m_para = re.match(r"^\[(P\d+)\]\s+(.*)$", line)
+        m_para = re.match(r"^\[(P\d+)\]\s+(?:\([^)]+\)\s+)?(.*)$", line)
         if m_para:
             pid, text = m_para.group(1), m_para.group(2).strip()
             if in_refs:

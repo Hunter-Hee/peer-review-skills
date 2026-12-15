@@ -37,8 +37,8 @@ A single discrete quality defect, risk, or verification gap discovered on one Ax
 _Avoid_: Issue, comment, critique, bug
 
 **Evidence Anchor**:
-The exact verifiable location of a Finding in the unpacked Manuscript or Supplementary Material (paragraph ID `[Pxx]`, table ID, figure ID, or reference number, plus a short verbatim quote).
-_Avoid_: Citation, pointer, line reference
+The exact human-readable location of a Finding in the Manuscript or Supplementary Material (such as `方法部分第 3 段`, `第 159–167 行（方法部分）`, `第 11 页 Table 1`, or `参考文献 [34]`), paired with 1–3 complete verbatim sentences from the source text. Internal `[Pxxx]` or `[Lxxx]` tags are never exposed in the final QA Report.
+_Avoid_: Citation, pointer, line code, `[Pxx]` tag
 
 **Severity**:
 The fixed five-level classification of a Finding: `FATAL` (-8 pts), `MAJOR` (-3 pts), `MINOR` (-1 pt, capped per axis), `ADVISORY` (0 pts, human judgement), and `VERIFY` (0 pts, external check required).
@@ -53,5 +53,5 @@ The rule that any `FATAL` Finding forces the overall risk rating to High Risk re
 _Avoid_: Hard fail, auto-reject, red flag
 
 **QA Report**:
-The final Simplified Chinese structured inspection report saved beside the Manuscript (`<manuscript>_质检报告.md`) for internal editors, paired with a compact chat summary.
-_Avoid_: Review letter, feedback, evaluation
+The final Simplified Chinese Word document (`<manuscript_stem>_同行评审质检报告.docx`) rendered by `export_docx.py` in a fixed editorial layout with zero internal/programmatic jargon, saved beside the Manuscript (or in the current workspace when uploaded as chat images) and paired with a compact chat summary.
+_Avoid_: Review letter, feedback, evaluation, Markdown report

@@ -18,10 +18,11 @@ Consult `review-standards` for Severity definitions, Evidence Anchor rules, and 
    - Check procedure logic, critical method completeness (primers, control sequences, antibodies + dilutions, drug doses, database URLs), and routine completeness (`A2.x` / `B2.x` / `C2.x`).
    - Check statistical method appropriateness for variable types, distributions, multi-group/repeated-measures design, and model validation (`A3.x` / `B3.x`). Apply all mandatory exemptions from the loaded Disclosed Domain.
    - Check every applicable ethics/welfare/cell-authentication item (`A4.x`) and quote 1–2 verbatim sentences as Evidence Anchor (or `"None"`).
-4. **Emit Findings**: For every defect, assign `rule_id`, `rule_name`, `severity`, `dedup_key`, `anchor`, and a crisp 1–2 sentence `finding`.
+4. **Emit Findings**: Follow the standardized Finding JSON schema in `review-standards` (`axis: "methodology"`, `rule_id`, `title`, 1-sentence Chinese `criterion`, `severity`, `dedup_key`, human-readable Chinese `location`, 1–3 complete verbatim sentences in `quote`, and Chinese `finding`).
 
 ## Completion Criterion
 
 Every method subsection, statistical test mentioned in Methods, and applicable ethics checklist item is explicitly accounted for. End with:
 - **Loaded Disclosed Domains**: exact filenames consulted (and any skipped with 1-sentence reason).
-- **Findings JSON block**: array of objects with keys `axis` (`"methodology"`), `rule_id`, `rule_name`, `severity`, `dedup_key`, `anchor`, `finding`.
+- **Ethics Summary (Chinese, 1–2 sentences)**: plain-language editorial summary of ethics compliance (no internal codes).
+- **Findings JSON block**: standardized array of Findings for `"methodology"`.

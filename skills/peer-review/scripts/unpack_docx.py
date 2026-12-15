@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Unpack a manuscript .docx (or folder containing .docx + supplementary files)
-into structured Markdown with [Pxxx] paragraph anchors, Markdown tables,
-extracted images, and an Audit Inventory JSON.
+into structured Markdown with [Pxxx] anchors + human-readable section-paragraph
+labels (e.g., 方法部分第 3 段), Markdown tables, extracted images, and an Audit
+Inventory JSON.
 
+Handles Word <w:sdt> content controls (Mendeley / EndNote / Zotero bibliographies).
 Zero third-party dependencies (Python 3 standard library only).
 """
 
@@ -10,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import shutil
 import sys
@@ -61,7 +62,7 @@ def _read_comments(zf: zipfile.ZipFile) -> dict[str, str]:
 
 def _extract_paragraph_text(p_elem: ET.Element, rels: dict[str, str], comments: dict[str, str]) -> tuple[str, list[str]]:
     """Extract paragraph text ignoring tracked deletions (w:del), keeping insertions (w:ins),
-    marking superscripts when useful, and collecting image targets."""
+    and collecting embedded image targets."""
     parts: list[str] = []
     images: list[str] = []
 
@@ -143,6 +144,42 @@ def _extract_table_md(tbl_elem: ET.Element, rels: dict[str, str], comments: dict
     return "\n".join(lines)
 
 
+def _iter_block_elements(container: ET.Element):
+    """Yield <w:p> and <w:tbl> in document order, unwrapping <w:sdt>/<w:sdtContent>
+    so Mendeley / Zotero / EndNote bibliographies and tables are never missed."""
+    for child in container:
+        if child.tag in (_tag(W_NS, "p"), _tag(W_NS, "tbl")):
+            yield child
+        elif child.tag == _tag(W_NS, "sdt"):
+            sdt_content = child.find("w:sdtContent", NS)
+            if sdt_content is not None:
+                yield from _iter_block_elements(sdt_content)
+
+
+def _friendly_section_name(raw_heading: str) -> str:
+    """Map common English manuscript section headers to concise Chinese editorial names."""
+    h = raw_heading.strip().lower()
+    h = re.sub(r"^\d+[\.\)]\s*", "", h)
+    mapping = [
+        (r"^abstract\b", "摘要部分"),
+        (r"^(introduction|background)\b", "引言部分"),
+        (r"^(materials?\s+and\s+methods?|methods?|patients?\s+and\s+methods?|study\s+design)\b", "方法部分"),
+        (r"^statistical\s+analysis\b", "统计分析部分"),
+        (r"^results?\b", "结果部分"),
+        (r"^discussion\b", "讨论部分"),
+        (r"^conclusions?\b", "结论部分"),
+        (r"^(ethics|ethical|declarations?|acknowledg(?:e)?ments?|funding|conflict)\b", "伦理与声明部分"),
+        (r"^(references?|bibliography)\b", "参考文献"),
+        (r"^(figure\s+legends?|legends?)\b", "图注部分"),
+        (r"^supplementary\b", "补充材料"),
+    ]
+    for pat, label in mapping:
+        if re.match(pat, h):
+            return label
+    short = raw_heading.strip()[:30]
+    return f"「{short}」部分"
+
+
 def _unpack_single_docx(docx_path: Path, out_dir: Path, md_filename: str = "manuscript.md") -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     tables_dir = out_dir / "tables"
@@ -154,7 +191,6 @@ def _unpack_single_docx(docx_path: Path, out_dir: Path, md_filename: str = "manu
         rels = _read_relationships(zf)
         comments = _read_comments(zf)
 
-        # Extract all embedded media files
         extracted_images: list[str] = []
         for member in zf.namelist():
             if member.startswith("word/media/") and not member.endswith("/"):
@@ -176,17 +212,22 @@ def _unpack_single_docx(docx_path: Path, out_dir: Path, md_filename: str = "manu
     pid = 0
     table_idx = 0
     detected_sections: list[dict] = []
+    paragraph_locations: dict[str, str] = {}
     ref_section_pid: str | None = None
     all_text_for_mentions: list[str] = []
 
+    current_section = "文首信息"
+    sec_para_idx = 0
+
     section_pattern = re.compile(
-        r"^(abstract|introduction|background|methods?|materials?\s+and\s+methods?|"
-        r"results?|discussion|conclusions?|acknowledg(?:e)?ments?|declarations?|"
-        r"ethics|funding|references?|bibliography|figure\s+legends?|supplementary)\b",
+        r"^(?:\d+[\.\)]\s*)?(abstract|introduction|background|methods?|materials?\s+and\s+methods?|"
+        r"patients?\s+and\s+methods?|statistical\s+analysis|results?|discussion|conclusions?|"
+        r"acknowledg(?:e)?ments?|declarations?|ethics|ethical\s+disclosure|funding|references?|"
+        r"bibliography|figure\s+legends?|supplementary)\b",
         re.IGNORECASE,
     )
 
-    for child in body:
+    for child in _iter_block_elements(body):
         if child.tag == _tag(W_NS, "p"):
             text, _ = _extract_paragraph_text(child, rels, comments)
             if not text:
@@ -199,13 +240,24 @@ def _unpack_single_docx(docx_path: Path, out_dir: Path, md_filename: str = "manu
 
             if heading_level > 0 or is_short_header:
                 hashes = "#" * (heading_level if heading_level > 0 else 2)
+                current_section = _friendly_section_name(text)
+                sec_para_idx = 0
+                loc_label = f"{current_section}标题"
+                paragraph_locations[pid_str] = loc_label
                 md_lines.append(f"{hashes} [{pid_str}] {text}")
                 md_lines.append("")
-                detected_sections.append({"pid": pid_str, "title": text})
-                if re.match(r"^(references?|bibliography)\b", text, re.IGNORECASE) and ref_section_pid is None:
+                detected_sections.append({"pid": pid_str, "title": text, "friendly_name": current_section})
+                if re.match(r"^(?:\d+[\.\)]\s*)?(references?|bibliography)\b", text, re.IGNORECASE) and ref_section_pid is None:
                     ref_section_pid = pid_str
             else:
-                md_lines.append(f"[{pid_str}] {text}")
+                sec_para_idx += 1
+                loc_label = (
+                    f"参考文献第 {sec_para_idx} 条"
+                    if current_section == "参考文献"
+                    else f"{current_section}第 {sec_para_idx} 段"
+                )
+                paragraph_locations[pid_str] = loc_label
+                md_lines.append(f"[{pid_str}] ({loc_label}) {text}")
                 md_lines.append("")
 
         elif child.tag == _tag(W_NS, "tbl"):
@@ -222,6 +274,9 @@ def _unpack_single_docx(docx_path: Path, out_dir: Path, md_filename: str = "manu
 
     manuscript_md = "\n".join(md_lines)
     (out_dir / md_filename).write_text(manuscript_md, encoding="utf-8")
+    (out_dir / "paragraph_locations.json").write_text(
+        json.dumps(paragraph_locations, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
     joined = "\n".join(all_text_for_mentions)
     table_mentions = sorted(set(re.findall(r"\bTable\s+S?\d+[A-Za-z]?\b", joined, re.IGNORECASE)))
@@ -243,8 +298,10 @@ def _unpack_single_docx(docx_path: Path, out_dir: Path, md_filename: str = "manu
 
     return {
         "source_file": str(docx_path.resolve()),
+        "source_stem": docx_path.stem,
         "work_dir": str(out_dir.resolve()),
         "manuscript_md": str((out_dir / md_filename).resolve()),
+        "paragraph_locations_json": str((out_dir / "paragraph_locations.json").resolve()),
         "paragraph_count": pid,
         "table_count": table_idx,
         "table_files": [f"tables/table_{i:02d}.md" for i in range(1, table_idx + 1)],
@@ -278,7 +335,6 @@ def _pick_main_and_supp(input_path: Path) -> tuple[Path, list[Path]]:
     supp_kw = re.compile(r"(supp|appendix|table\s*s|fig\s*s|additional)", re.IGNORECASE)
     non_supp = [p for p in docx_files if not supp_kw.search(p.stem)]
     candidates = non_supp if non_supp else docx_files
-    # Pick the largest non-supplementary .docx as the primary manuscript
     main_docx = max(candidates, key=lambda p: p.stat().st_size)
     other_files = sorted(
         [p for p in input_path.iterdir() if p.is_file() and p != main_docx and not p.name.startswith("~$")]
@@ -326,6 +382,7 @@ def main() -> int:
         "work_dir": str(work_dir),
         "inventory_json": str(inv_path),
         "manuscript_md": inventory["manuscript_md"],
+        "source_stem": inventory["source_stem"],
         "paragraphs": inventory["paragraph_count"],
         "tables": inventory["table_count"],
         "images": inventory["image_count"],

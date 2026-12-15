@@ -29,4 +29,4 @@ Consult `review-standards` for Severity definitions and Evidence Anchor rules.
 
 Every Table, Figure, and embedded image in `inventory.json` is accounted for. End with:
 - **Coverage Checklist**: exact list of Tables, Figures/Images, and Supplementary files checked (plus any mentioned in text but not provided).
-- **Findings JSON block**: array of objects with keys `axis` (`"data-integrity"`), `rule_id`, `rule_name`, `severity`, `dedup_key`, `anchor`, `finding`.
+- **Findings JSON block**: standardized array of Findings following `review-standards` (`axis: "data-integrity"`, `rule_id`, `title`, 1-sentence Chinese `criterion`, `severity`, `dedup_key`, natural Chinese `location`, 1–3 complete verbatim sentences in `quote`, Chinese `finding`).

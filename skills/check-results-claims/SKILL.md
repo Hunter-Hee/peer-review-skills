@@ -26,4 +26,4 @@ Consult `review-standards` for Severity definitions, Evidence Anchor rules, and 
 
 Every Table, Figure, and predefined Methods endpoint in `inventory.json` is explicitly accounted for. End with:
 - **Coverage Checklist**: exact list of Tables, Figures, and Supplementary items verified (unlisted items count as incomplete).
-- **Findings JSON block**: array of objects with keys `axis` (`"results-claims"`), `rule_id`, `rule_name`, `severity`, `dedup_key`, `anchor`, `finding`.
+- **Findings JSON block**: standardized array of Findings following `review-standards` (`axis: "results-claims"`, `rule_id`, `title`, 1-sentence Chinese `criterion`, `severity`, `dedup_key`, natural Chinese `location`, 1–3 complete verbatim sentences in `quote`, Chinese `finding`).

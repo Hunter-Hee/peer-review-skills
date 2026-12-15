@@ -17,13 +17,30 @@ Assign every **Finding** exactly one **Severity** (never compute numerical score
 - **`ADVISORY`** (0 pts): Judgement call, suspicious pattern without proof, or required editorial check (e.g., missing Helsinki/ARRIVE citation, borderline data homogeneity).
 - **`VERIFY`** (0 pts): Cannot be settled from the Manuscript and available tools (e.g., paywalled cited full text, unprovided Supplementary Material, offline API failure).
 
-## Evidence Anchor & Anti-Hallucination Discipline
+## Evidence Anchor & Finding Schema Discipline
 
-- **Every Finding must carry an Evidence Anchor**: exact `[Pxxx]` paragraph ID, `Table N`, `Figure N`, or `Ref [N]`, plus a short verbatim quote from the Manuscript. Unanchored Findings are invalid.
-- **Assign a `dedup_key`**: a short lowercase slug naming the underlying defect (e.g., `sample-size-insufficient`, `rescue-missing-pten`) so `score_review.py` deducts at most once if the same defect surfaces on two Axes.
+- **Every Finding must carry a human-readable `location` and 1–3 complete verbatim sentences in `quote`**:
+  - Write `location` in natural Chinese (e.g., `第 159–167 行（方法部分）`, `方法部分第 3 段`, `第 11 页 Table 1`, `参考文献 [34]`) — never use cryptic codes like `[P042]` or `[L159–167]` in `location`.
+  - Quote **1–3 complete English sentences** in `quote` (enough surrounding context for an editor to verify the defect at a glance, without pasting multi-paragraph walls of text). Unanchored Findings are invalid.
+- **Every Finding must include a readable Chinese `criterion`**: Distill the exact matched rule from the loaded Disclosed Domain into **one concise Simplified Chinese sentence** stating the editorial standard (never dump raw English rule prose or expose internal rule codes like `A3.3`/`D5` to editors).
+- **Assign a `dedup_key`** (internal only, never shown to editors): a short lowercase slug naming the underlying defect (e.g., `sample-size-insufficient`, `rescue-missing-pten`) so `score_review.py` deducts at most once if the same defect surfaces on two Axes.
 - **Unprovided Supplementary Material**: When the Manuscript cites `Supplementary Table/Figure S*` and `inventory.json` shows `supplementary_files_provided` is empty, record `VERIFY` (0 pts) rather than penalizing the authors for an omission.
 - **No mental math**: Verify all percentages, totals, OR/CI bounds, and test statistics using Python.
 - **Non-applicable items**: When an Article Type legitimately lacks an element (e.g., theoretical review has no wet-lab methods), skip that check and state a 1-sentence reason; never penalize.
+
+### Standardized Finding JSON Fields (for `score_review.py` & `export_docx.py`)
+
+Every `check-*` Axis returns a JSON array where each Finding has:
+- `axis`: `"methodology"` | `"data-integrity"` | `"results-claims"` | `"references"`
+- `rule_id`: internal rule code for scoring caps only (e.g., `"A3.3"`, `"D5"`, `"R1.2"`, `"REF-MISATTR"`)
+- `title`: concise Chinese problem title (e.g., `"预测模型与截断值缺乏验证"`)
+- `criterion`: 1-sentence Simplified Chinese judgment standard faithful to the matched domain rule
+- `severity`: `"FATAL"` | `"MAJOR"` | `"MINOR"` | `"ADVISORY"` | `"VERIFY"`
+- `dedup_key`: internal lowercase deduplication slug
+- `location`: natural Chinese location (`方法部分第 3 段`, `第 159–167 行（方法部分）`, `Table 1`, `参考文献 [34]`)
+- `quote`: 1–3 complete verbatim sentences from the Manuscript
+- `finding`: concise Chinese explanation of the defect
+- `is_retracted_ref`: boolean (required on `references` axis; `true` only for retracted / expression-of-concern citations)
 
 ## Article Type Triage & Disclosed Domains
 

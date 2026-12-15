@@ -35,5 +35,5 @@ Consult `review-standards` for Evidence Anchor rules.
 ## Completion Criterion
 
 `reference_audit.json` has been generated and inspected, all structural defects and retraction alerts are reported, and key claims have been checked against fetched abstracts. End with:
-- **Online Verification Summary**: `online_status`, total refs checked, verified count, retracted count, not-found count.
-- **Findings JSON block**: array of objects with keys `axis` (`"references"`), `rule_id`, `rule_name`, `severity`, `dedup_key`, `anchor`, `finding`, `is_retracted_ref`.
+- **Editorial Reference Summary (Chinese, 1–2 sentences)**: total references verified, structural status, and retraction status in plain Chinese (no internal variable names).
+- **Findings JSON block**: standardized array of Findings following `review-standards` (`axis: "references"`, `rule_id`, `title`, 1-sentence Chinese `criterion`, `severity`, `dedup_key`, natural Chinese `location`, 1–3 complete verbatim sentences in `quote`, Chinese `finding`, `is_retracted_ref`).

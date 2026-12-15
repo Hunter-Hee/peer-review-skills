@@ -3,4 +3,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *_质检报告.md
+*_同行评审质检报告.docx
 *.docx
