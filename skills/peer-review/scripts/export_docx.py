@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Zero-dependency Word (.docx) editorial QA report exporter.
 
-Renders a fixed, consistent, jargon-free Simplified Chinese Word report
+Renders a fixed, clean, publication-grade Simplified Chinese Word report
 (<manuscript_stem>_同行评审质检报告.docx) from structured report JSON +
 score_summary.json produced by score_review.py.
+
+Layout guarantees:
+- Only one clean horizontal divider below the cover subtitle (no redundant H1 lines).
+- Non-splitting table rows (<w:cantSplit/>) and cohesive finding cards (<w:keepNext/> + <w:keepLines/>).
+- Widened score-table column 1 so dimension names never orphan-wrap.
+- Zero internal/programmatic jargon; explicit cap badges when a deduction limit is hit.
 
 Zero third-party dependencies (Python 3 standard library only).
 """
@@ -47,12 +53,11 @@ FONT_EN = "Calibri"
 
 
 def _xml_text(s: str) -> str:
-    # Remove control chars illegal in XML 1.0
     cleaned = "".join(ch for ch in str(s or "") if ch in ("\t", "\n", "\r") or ord(ch) >= 0x20)
     return escape(cleaned)
 
 
-def _rpr(size_half_pt: int = 21, bold: bool = False, italic: bool = False, color: str = "1F2937") -> str:
+def _rpr(size_half_pt: int = 20, bold: bool = False, italic: bool = False, color: str = "1F2937") -> str:
     b_tag = "<w:b/>" if bold else ""
     i_tag = "<w:i/>" if italic else ""
     return (
@@ -65,7 +70,7 @@ def _rpr(size_half_pt: int = 21, bold: bool = False, italic: bool = False, color
     )
 
 
-def _run(text: str, size_half_pt: int = 21, bold: bool = False, italic: bool = False, color: str = "1F2937") -> str:
+def _run(text: str, size_half_pt: int = 20, bold: bool = False, italic: bool = False, color: str = "1F2937") -> str:
     lines = str(text or "").split("\n")
     out = []
     rpr = _rpr(size_half_pt, bold, italic, color)
@@ -78,15 +83,16 @@ def _run(text: str, size_half_pt: int = 21, bold: bool = False, italic: bool = F
 
 def _para(
     runs_xml: str,
-    space_before: int = 60,
-    space_after: int = 100,
-    line_spacing: int = 300,
+    space_before: int = 40,
+    space_after: int = 80,
+    line_spacing: int = 276,
     align: str | None = None,
     left_indent: int = 0,
     shading: str | None = None,
     left_border: str | None = None,
     bottom_border: str | None = None,
     keep_next: bool = False,
+    keep_lines: bool = False,
 ) -> str:
     ppr = [
         f'<w:spacing w:before="{space_before}" w:after="{space_after}" w:line="{line_spacing}" w:lineRule="auto"/>'
@@ -101,84 +107,95 @@ def _para(
     if left_border:
         borders.append(f'<w:left w:val="single" w:sz="18" w:space="8" w:color="{left_border}"/>')
     if bottom_border:
-        borders.append(f'<w:bottom w:val="single" w:sz="8" w:space="4" w:color="{bottom_border}"/>')
+        borders.append(f'<w:bottom w:val="single" w:sz="8" w:space="6" w:color="{bottom_border}"/>')
     if borders:
         ppr.append("<w:pBdr>" + "".join(borders) + "</w:pBdr>")
     if keep_next:
         ppr.append("<w:keepNext/>")
+    if keep_lines:
+        ppr.append("<w:keepLines/>")
     return f"<w:p><w:pPr>{''.join(ppr)}</w:pPr>{runs_xml}</w:p>"
 
 
 def _h1(text: str) -> str:
     return _para(
-        _run(text, size_half_pt=30, bold=True, color="1E3A8A"),
-        space_before=280,
-        space_after=140,
-        bottom_border="BFDBFE",
+        _run(text, size_half_pt=28, bold=True, color="1E3A8A"),
+        space_before=240,
+        space_after=100,
         keep_next=True,
+        keep_lines=True,
     )
 
 
 def _h2(text: str) -> str:
     return _para(
-        _run(text, size_half_pt=25, bold=True, color="1E40AF"),
-        space_before=220,
-        space_after=100,
+        _run(text, size_half_pt=23, bold=True, color="1E40AF"),
+        space_before=180,
+        space_after=80,
         keep_next=True,
+        keep_lines=True,
     )
 
 
-def _callout(title: str, body: str, fill: str, border_color: str, title_color: str) -> str:
-    runs = _run(title + "：", size_half_pt=21, bold=True, color=title_color) + _run(body, size_half_pt=21, color="1F2937")
+def _callout(title: str, body: str, fill: str, border_color: str, title_color: str, keep_next: bool = False) -> str:
+    runs = _run(title + "：", size_half_pt=20, bold=True, color=title_color) + _run(body, size_half_pt=20, color="1F2937")
     return _para(
         runs,
-        space_before=80,
-        space_after=120,
-        left_indent=180,
+        space_before=60,
+        space_after=90,
+        line_spacing=270,
+        left_indent=160,
         shading=fill,
         left_border=border_color,
+        keep_next=keep_next,
+        keep_lines=True,
     )
 
 
-def _table(headers: list[str], rows: list[list[str]], col_widths_dxa: list[int]) -> str:
+def _table(headers: list[str], rows: list[list[str]], col_widths_dxa: list[int], keep_together: bool = False) -> str:
     total_w = sum(col_widths_dxa)
     tbl_pr = (
         "<w:tblPr>"
         f'<w:tblW w:w="{total_w}" w:type="dxa"/>'
-        '<w:tblBorders>'
+        "<w:tblBorders>"
         '<w:top w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>'
         '<w:bottom w:val="single" w:sz="6" w:space="0" w:color="CBD5E1"/>'
         '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="E2E8F0"/>'
         '<w:left w:val="none"/><w:right w:val="none"/><w:insideV w:val="none"/>'
-        '</w:tblBorders>'
-        '<w:tblCellMar>'
-        '<w:top w:w="90" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/>'
-        '<w:left w:w="130" w:type="dxa"/><w:right w:w="130" w:type="dxa"/>'
-        '</w:tblCellMar>'
+        "</w:tblBorders>"
+        "<w:tblCellMar>"
+        '<w:top w:w="75" w:type="dxa"/><w:bottom w:w="75" w:type="dxa"/>'
+        '<w:left w:w="120" w:type="dxa"/><w:right w:w="120" w:type="dxa"/>'
+        "</w:tblCellMar>"
         "</w:tblPr>"
     )
     grid = "<w:tblGrid>" + "".join(f'<w:gridCol w:w="{w}"/>' for w in col_widths_dxa) + "</w:tblGrid>"
 
-    def make_row(cells: list[str], is_header: bool = False, shade: str | None = None) -> str:
+    def make_row(cells: list[str], is_header: bool = False, shade: str | None = None, row_keep_next: bool = False) -> str:
         tcs = []
         for idx, val in enumerate(cells):
             w = col_widths_dxa[idx] if idx < len(col_widths_dxa) else 2000
             shd = f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>' if shade else ""
             tc_pr = f'<w:tcPr><w:tcW w:w="{w}" w:type="dxa"/>{shd}<w:vAlign w:val="center"/></w:tcPr>'
             p = _para(
-                _run(val, size_half_pt=20, bold=is_header, color="1E3A8A" if is_header else "1F2937"),
-                space_before=20,
-                space_after=20,
-                line_spacing=260,
+                _run(val, size_half_pt=19, bold=is_header, color="1E3A8A" if is_header else "1F2937"),
+                space_before=15,
+                space_after=15,
+                line_spacing=250,
+                keep_next=row_keep_next,
+                keep_lines=True,
             )
             tcs.append(f"<w:tc>{tc_pr}{p}</w:tc>")
-        tr_pr = "<w:trPr><w:tblHeader/></w:trPr>" if is_header else ""
-        return f"<w:tr>{tr_pr}{''.join(tcs)}</w:tr>"
+        tr_pr_parts = ["<w:cantSplit/>"]
+        if is_header:
+            tr_pr_parts.append("<w:tblHeader/>")
+        return f"<w:tr><w:trPr>{''.join(tr_pr_parts)}</w:trPr>{''.join(tcs)}</w:tr>"
 
-    row_xmls = [make_row(headers, is_header=True, shade="EFF6FF")]
+    row_xmls = [make_row(headers, is_header=True, shade="EFF6FF", row_keep_next=keep_together)]
     for r_idx, r in enumerate(rows):
         shade = "F8FAFC" if r_idx % 2 == 1 else None
-        row_xmls.append(make_row(r, is_header=False, shade=shade))
+        is_last = r_idx == len(rows) - 1
+        row_xmls.append(make_row(r, is_header=False, shade=shade, row_keep_next=(keep_together and not is_last)))
     return f"<w:tbl>{tbl_pr}{grid}{''.join(row_xmls)}</w:tbl>"
 
 
@@ -186,6 +203,7 @@ def _render_finding_block(num: int, item: dict, is_reference_axis: bool) -> list
     sev = (item.get("severity") or "ADVISORY").upper()
     sev_cn, sev_color = SEVERITY_META.get(sev, ("编辑提示", "0F766E"))
     ded = int(item.get("deduction") or 0)
+    capped = bool(item.get("capped"))
     title = (item.get("title") or item.get("rule_name") or "质检问题").strip()
     criterion = (item.get("criterion") or "").strip()
     location = (item.get("location") or item.get("anchor") or "").strip()
@@ -196,65 +214,71 @@ def _render_finding_block(num: int, item: dict, is_reference_axis: bool) -> list
         badge = f"【{sev_cn}｜仅记录不扣分】"
     elif ded > 0:
         badge = f"【{sev_cn}｜扣 {ded} 分】"
+    elif capped:
+        cap_label = "已达常规扣分上限" if sev == "MINOR" else "已达同类扣分上限"
+        badge = f"【{sev_cn}｜{cap_label}】"
     else:
         badge = f"【{sev_cn}｜不扣分】"
 
     blocks: list[str] = []
-    # Heading line
     head_runs = (
-        _run(f"{num}. ", size_half_pt=22, bold=True, color="111827")
-        + _run(badge + " ", size_half_pt=21, bold=True, color=sev_color)
-        + _run(title, size_half_pt=22, bold=True, color="111827")
+        _run(f"{num}. ", size_half_pt=21, bold=True, color="111827")
+        + _run(badge + " ", size_half_pt=20, bold=True, color=sev_color)
+        + _run(title, size_half_pt=21, bold=True, color="111827")
     )
-    blocks.append(_para(head_runs, space_before=160, space_after=60, keep_next=True))
+    blocks.append(_para(head_runs, space_before=150, space_after=45, keep_next=True, keep_lines=True))
 
-    # Criterion (human-readable 1-sentence standard)
     if criterion:
         blocks.append(
             _para(
-                _run("判断依据：", size_half_pt=20, bold=True, color="374151")
-                + _run(criterion, size_half_pt=20, color="374151"),
-                space_before=20,
-                space_after=50,
-                left_indent=240,
+                _run("判断依据：", size_half_pt=19, bold=True, color="374151")
+                + _run(criterion, size_half_pt=19, color="374151"),
+                space_before=15,
+                space_after=40,
+                left_indent=220,
+                keep_next=True,
+                keep_lines=True,
             )
         )
 
-    # Location
     if location:
         blocks.append(
             _para(
-                _run("原文位置：", size_half_pt=20, bold=True, color="374151")
-                + _run(location, size_half_pt=20, color="1F2937"),
-                space_before=20,
-                space_after=50,
-                left_indent=240,
+                _run("原文位置：", size_half_pt=19, bold=True, color="374151")
+                + _run(location, size_half_pt=19, color="1F2937"),
+                space_before=15,
+                space_after=40,
+                left_indent=220,
+                keep_next=True,
+                keep_lines=True,
             )
         )
 
-    # Verbatim quote block (1-3 complete sentences, light gray shading)
     if quote:
         blocks.append(
             _para(
-                _run("原文摘录：", size_half_pt=19, bold=True, color="4B5563")
-                + _run(quote, size_half_pt=19, italic=True, color="374151"),
-                space_before=30,
-                space_after=60,
-                left_indent=360,
+                _run("原文摘录：", size_half_pt=18, bold=True, color="4B5563")
+                + _run(quote, size_half_pt=18, italic=True, color="374151"),
+                space_before=20,
+                space_after=50,
+                line_spacing=260,
+                left_indent=320,
                 shading="F3F4F6",
                 left_border="94A3B8",
+                keep_next=bool(finding),
+                keep_lines=True,
             )
         )
 
-    # Problem description
     if finding:
         blocks.append(
             _para(
-                _run("问题描述：", size_half_pt=20, bold=True, color="111827")
-                + _run(finding, size_half_pt=20, color="1F2937"),
-                space_before=20,
-                space_after=100,
-                left_indent=240,
+                _run("问题描述：", size_half_pt=19, bold=True, color="111827")
+                + _run(finding, size_half_pt=19, color="1F2937"),
+                space_before=15,
+                space_after=90,
+                left_indent=220,
+                keep_lines=True,
             )
         )
 
@@ -266,7 +290,6 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
     axis_notes = payload.get("axis_notes") or {}
     coverage = payload.get("coverage") or []
 
-    # Prefer processed_findings from score_summary when available (authoritative deduplication & deductions)
     if score_summary and "processed_findings" in score_summary:
         findings = score_summary["processed_findings"]
         total_score = score_summary.get("total_score", 0)
@@ -286,12 +309,12 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
 
     body_parts: list[str] = []
 
-    # Title banner
+    # Cover banner (single clean divider below subtitle)
     body_parts.append(
         _para(
-            _run("学术稿件同行评审质检报告", size_half_pt=40, bold=True, color="1E3A8A"),
-            space_before=60,
-            space_after=60,
+            _run("学术稿件同行评审质检报告", size_half_pt=38, bold=True, color="1E3A8A"),
+            space_before=20,
+            space_after=40,
             align="center",
         )
     )
@@ -301,43 +324,41 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
     subtitle_bits.append(f"报告日期：{meta.get('report_date') or datetime.date.today().isoformat()}")
     body_parts.append(
         _para(
-            _run("    |    ".join(subtitle_bits), size_half_pt=19, color="6B7280"),
+            _run(" · ".join(subtitle_bits), size_half_pt=18, color="6B7280"),
             space_before=0,
-            space_after=200,
+            space_after=140,
             align="center",
             bottom_border="CBD5E1",
         )
     )
 
-    # Section 1: Manuscript profile
+    # Section 1: Manuscript profile (concise, no redundant "适用评审标准" row)
     body_parts.append(_h1("一、稿件档案与清点清单"))
     profile_rows = [
         ["稿件文件名", meta.get("manuscript_name", "未提供")],
         ["稿件标题", meta.get("title", "未提供")],
         ["稿件类型", meta.get("article_type_cn", "生物医学研究")],
-        ["适用评审标准", meta.get("applied_standards_cn", "生物医学同行评审标准")],
         ["内容清点", meta.get("inventory_summary", "已完成全文及图表清点")],
         ["补充材料情况", meta.get("supplementary_status", "正文未提及补充材料")],
     ]
     if meta.get("input_mode_note"):
         profile_rows.append(["输入方式说明", meta["input_mode_note"]])
-    body_parts.append(_table(["项目", "内容"], profile_rows, [2300, 7000]))
+    body_parts.append(_table(["项目", "内容"], profile_rows, [2000, 7600], keep_together=True))
 
     # Section 2: Executive evaluation
     body_parts.append(_h1("二、综合评估"))
     risk_color = "B91C1C" if "高风险" in risk_tier else ("C2410C" if "中风险" in risk_tier else "15803D")
     risk_fill = "FEF2F2" if "高风险" in risk_tier else ("FFF7ED" if "中风险" in risk_tier else "F0FDF4")
     summary_line = (
-        f"总分 {total_score} / 100 分    ｜    综合风险评级：{risk_tier}\n"
-        f"唯一问题统计：致命缺陷 {sev_counts.get('FATAL', 0)} 项 ｜ "
-        f"重大问题 {sev_counts.get('MAJOR', 0)} 项 ｜ "
-        f"常规问题 {sev_counts.get('MINOR', 0)} 项 ｜ "
-        f"编辑提示 {sev_counts.get('ADVISORY', 0)} 项 ｜ "
+        f"总分 {total_score} / 100 分｜综合风险评级：{risk_tier}\n"
+        f"唯一问题统计：致命缺陷 {sev_counts.get('FATAL', 0)} 项｜"
+        f"重大问题 {sev_counts.get('MAJOR', 0)} 项｜"
+        f"常规问题 {sev_counts.get('MINOR', 0)} 项｜"
+        f"编辑提示 {sev_counts.get('ADVISORY', 0)} 项｜"
         f"待人工核实 {sev_counts.get('VERIFY', 0)} 项"
     )
-    body_parts.append(_callout("综合结论", summary_line, risk_fill, risk_color, risk_color))
+    body_parts.append(_callout("综合结论", summary_line, risk_fill, risk_color, risk_color, keep_next=True))
 
-    # Score table
     score_rows: list[list[str]] = []
     for axis in AXIS_ORDER:
         info = axis_scores.get(axis, {})
@@ -361,9 +382,8 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
 
     total_ded = 100 - int(total_score)
     score_rows.append(["合计", f"{total_score} / 100", f"-{total_ded}" if total_ded else "0", risk_tier])
-    body_parts.append(_table(["质检维度", "得分 / 满分", "扣分", "问题概况"], score_rows, [2900, 1500, 900, 4000]))
+    body_parts.append(_table(["质检维度", "得分 / 满分", "扣分", "问题概况"], score_rows, [3450, 1450, 750, 3950], keep_together=True))
 
-    # Fatal & Retracted alerts
     if fatal_findings:
         fatal_text = "\n".join(
             f"• {x.get('location') or x.get('anchor') or '见正文'}：{x.get('finding', '')}" for x in fatal_findings
@@ -396,7 +416,7 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
             )
         )
 
-    # Section 3: Four axes details (unique findings only; duplicates collapsed into 1-line note)
+    # Section 3: Four axes details
     body_parts.append(_h1("三、分维度质检明细"))
 
     for axis in AXIS_ORDER:
@@ -409,14 +429,14 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
 
         note = (axis_notes.get(axis) or "").strip()
         if note:
-            body_parts.append(_para(_run(note, size_half_pt=20, color="374151"), space_before=40, space_after=80))
+            body_parts.append(_para(_run(note, size_half_pt=19, color="374151"), space_before=20, space_after=60))
 
         unique_items = [f for f in findings if f.get("axis") == axis and not f.get("deduplicated")]
         dup_count = sum(1 for f in findings if f.get("axis") == axis and f.get("deduplicated"))
 
         if not unique_items:
             body_parts.append(
-                _para(_run("本维度未发现新增独立问题。", size_half_pt=20, color="6B7280"), space_before=40, space_after=80)
+                _para(_run("本维度未发现新增独立问题。", size_half_pt=19, color="6B7280"), space_before=20, space_after=60)
             )
         else:
             for idx, item in enumerate(unique_items, start=1):
@@ -427,12 +447,12 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
                 _para(
                     _run(
                         f"注：本维度另有 {dup_count} 项跨维度重复问题已在前序维度中计扣并详述，此处不重复列出。",
-                        size_half_pt=19,
+                        size_half_pt=18,
                         italic=True,
                         color="6B7280",
                     ),
-                    space_before=40,
-                    space_after=100,
+                    space_before=20,
+                    space_after=80,
                 )
             )
 
@@ -443,7 +463,7 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
         body_parts.append(_h2("（一）实际核查覆盖范围"))
         for line in coverage:
             body_parts.append(
-                _para(_run(f"• {line}", size_half_pt=20, color="1F2937"), space_before=20, space_after=50, left_indent=180)
+                _para(_run(f"• {line}", size_half_pt=19, color="1F2937"), space_before=15, space_after=40, left_indent=160)
             )
 
     review_items = [
@@ -462,14 +482,14 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
                 f.get("location") or f.get("anchor") or "见正文",
                 f.get("finding", ""),
             ])
-        body_parts.append(_table(["类型", "所属维度", "原文位置", "复核要点"], rv_rows, [1300, 1800, 2000, 4200]))
+        body_parts.append(_table(["类型", "所属维度", "原文位置", "复核要点"], rv_rows, [1350, 1950, 2000, 4300]))
     else:
-        body_parts.append(_para(_run("本次质检无待人工核实项。", size_half_pt=20, color="6B7280")))
+        body_parts.append(_para(_run("本次质检无待人工核实项。", size_half_pt=19, color="6B7280")))
 
     sect_pr = (
         "<w:sectPr>"
         '<w:pgSz w:w="11906" w:h="16838"/>'
-        '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/>'
+        '<w:pgMar w:top="1020" w:right="1080" w:bottom="1020" w:left="1080" w:header="680" w:footer="680" w:gutter="0"/>'
         "</w:sectPr>"
     )
 
@@ -505,7 +525,7 @@ STYLES_XML = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     <w:rPrDefault>
       <w:rPr>
         <w:rFonts w:ascii="{FONT_EN}" w:hAnsi="{FONT_EN}" w:eastAsia="{FONT_ZH}" w:cs="{FONT_EN}"/>
-        <w:sz w:val="21"/><w:szCs w:val="21"/>
+        <w:sz w:val="20"/><w:szCs w:val="20"/>
         <w:color w:val="1F2937"/>
       </w:rPr>
     </w:rPrDefault>

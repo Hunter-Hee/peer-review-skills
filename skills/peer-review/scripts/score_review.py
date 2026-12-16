@@ -5,7 +5,8 @@ Applies:
 - Axis budgets: methodology (35) + data-integrity (35) + results-claims (30) = 100; references = 0 (record-only).
 - Severity weights: FATAL (-8), MAJOR (-3), MINOR (-1), ADVISORY (0), VERIFY (0).
 - Cross-axis deduplication by dedup_key (keeps highest-severity instance, zeroes duplicates).
-- Per-axis MINOR cap (-5) and per-(axis, rule_id) MAJOR cap (-9); axis floor = 0.
+- Per-axis MINOR cap (-5) and per-(axis, rule_id) MAJOR cap (-9) ONLY for repetitive omission rules
+  (independent data contradictions like D3 are NOT capped); axis floor = 0.
 - Fatal Override: any FATAL finding forces risk_tier to High Risk regardless of numeric score.
 - Retracted reference alerts: highlighted at top level even though references deduct 0 points.
 
@@ -43,7 +44,12 @@ SEVERITY_RANK = {
 }
 
 MINOR_CAP_PER_AXIS = 5
-MAJOR_CAP_PER_RULE = 9
+MAJOR_CAP_PER_OMISSION_RULE = 9
+
+# Only repetitive omission rules carry a per-rule MAJOR cap so multiple missing details
+# (e.g., 5 missing antibody dilutions) don't wipe out an axis; independent data contradictions
+# (D1-D5) and statistical/interpretation errors are deducted in full.
+OMISSION_CAP_RULES = {"A2.2", "B2.2", "B3.2", "C2.1", "R1.1", "R2.1"}
 
 
 def score_findings(findings: list[dict]) -> dict:
@@ -78,11 +84,12 @@ def score_findings(findings: list[dict]) -> dict:
         if sev not in SEVERITY_WEIGHT:
             raise ValueError(f"Unknown severity '{sev}' in finding #{idx + 1}. Expected one of {list(SEVERITY_WEIGHT.keys())}")
 
-        rule_id = (f.get("rule_id") or "UNSPECIFIED").strip()
+        rule_id = (f.get("rule_id") or "UNSPECIFIED").strip().upper()
         key = (f.get("dedup_key") or "").strip().lower()
         is_duplicate = bool(key) and winner_by_key.get(key) != idx
 
         deduction = 0
+        capped = False
         cap_note = None
 
         if is_duplicate:
@@ -97,15 +104,17 @@ def score_findings(findings: list[dict]) -> dict:
                 deduction = min(raw_ded, remaining)
                 axis_minor_used[axis] += deduction
                 if deduction < raw_ded:
+                    capped = True
                     cap_note = f"capped at -{MINOR_CAP_PER_AXIS} MINOR limit on {axis}"
-            elif sev == "MAJOR":
+            elif sev == "MAJOR" and rule_id in OMISSION_CAP_RULES:
                 rk = (axis, rule_id)
                 used = rule_major_used.get(rk, 0)
-                remaining = max(0, MAJOR_CAP_PER_RULE - used)
+                remaining = max(0, MAJOR_CAP_PER_OMISSION_RULE - used)
                 deduction = min(raw_ded, remaining)
                 rule_major_used[rk] = used + deduction
                 if deduction < raw_ded:
-                    cap_note = f"capped at -{MAJOR_CAP_PER_RULE} MAJOR limit for rule {rule_id}"
+                    capped = True
+                    cap_note = f"capped at -{MAJOR_CAP_PER_OMISSION_RULE} MAJOR omission limit for rule {rule_id}"
             else:
                 deduction = raw_ded
 
@@ -117,13 +126,13 @@ def score_findings(findings: list[dict]) -> dict:
                 fatal_findings.append({
                     "axis": axis,
                     "rule_id": rule_id,
-                    "anchor": f.get("anchor", ""),
+                    "location": f.get("location") or f.get("anchor") or "",
                     "finding": f.get("finding", ""),
                 })
 
         if f.get("is_retracted_ref"):
             retracted_ref_alerts.append({
-                "anchor": f.get("anchor", ""),
+                "location": f.get("location") or f.get("anchor") or "",
                 "finding": f.get("finding", ""),
             })
 
@@ -132,6 +141,7 @@ def score_findings(findings: list[dict]) -> dict:
         item["severity"] = sev
         item["deduplicated"] = is_duplicate
         item["deduction"] = deduction
+        item["capped"] = capped
         if cap_note:
             item["score_note"] = cap_note
         processed.append(item)

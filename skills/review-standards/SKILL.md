@@ -21,7 +21,7 @@ Assign every **Finding** exactly one **Severity** (never compute numerical score
 
 - **Every Finding must carry a human-readable `location` and 1–3 complete verbatim sentences in `quote`**:
   - Write `location` in natural Chinese (e.g., `第 159–167 行（方法部分）`, `方法部分第 3 段`, `第 11 页 Table 1`, `参考文献 [34]`) — never use cryptic codes like `[P042]` or `[L159–167]` in `location`.
-  - Quote **1–3 complete English sentences** in `quote` (enough surrounding context for an editor to verify the defect at a glance, without pasting multi-paragraph walls of text). Unanchored Findings are invalid.
+  - Quote **1–3 complete English sentences** in `quote` (enough surrounding context for an editor to verify the defect at a glance, without pasting multi-paragraph walls of text). When referencing table data, summarize the key row/column figures in natural prose — never paste raw Markdown `| ... |` pipe syntax into `quote`. Unanchored Findings are invalid.
 - **Every Finding must include a readable Chinese `criterion`**: Distill the exact matched rule from the loaded Disclosed Domain into **one concise Simplified Chinese sentence** stating the editorial standard (never dump raw English rule prose or expose internal rule codes like `A3.3`/`D5` to editors).
 - **Assign a `dedup_key`** (internal only, never shown to editors): a short lowercase slug naming the underlying defect (e.g., `sample-size-insufficient`, `rescue-missing-pten`) so `score_review.py` deducts at most once if the same defect surfaces on two Axes.
 - **Unprovided Supplementary Material**: When the Manuscript cites `Supplementary Table/Figure S*` and `inventory.json` shows `supplementary_files_provided` is empty, record `VERIFY` (0 pts) rather than penalizing the authors for an omission.
