@@ -1,5 +1,7 @@
 # peer-review-skills（学术稿件同行评审质检技能库）
 
+> 当前版本：**`v1.1.0`**（详见 [CHANGELOG.md](CHANGELOG.md)）
+
 一套面向出版社编辑团队的 **Agent Skills** 仓库（V1 聚焦**生物医学英文 Word 稿件**，底层保留全学科可扩展架构），兼容 **Antigravity、Codex CLI、Claude Code**。
 
 ## 设计理念
@@ -13,8 +15,10 @@
 
 ```text
 .
+├── CHANGELOG.md                           # 版本更新日志
 ├── GLOSSARY.md                            # 全仓库统一术语表
 ├── docs/adr/                              # 关键架构权衡决策记录
+├── tests/                                 # 零依赖 Python unittest 自动化测试套件
 └── skills/
     ├── peer-review/                       # [主入口, 手动 /peer-review] 完整四轴质检编排
     │   ├── SKILL.md

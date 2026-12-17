@@ -15,16 +15,16 @@ For composite studies, audit **every** applicable checklist below. For each item
 
 ## Checklist 1 — Clinical Trial (`A4.1`)
 
-All four are mandatory (no waiver allowed):
+All four are mandatory (no waiver allowed), but distinguish **reporting omission** from **confirmed non-compliance**:
 - **(a) Declaration of Helsinki**: Must be stated. Missing → `ADVISORY` (0 pts, list missing item).
-- **(b) Ethics approval (committee name + approval number)**: Missing committee or number → `FATAL`.
-- **(c) Informed consent**: Missing → `FATAL`.
-- **(d) Clinical trial registration number**: Missing → `MAJOR` (or `FATAL` for prospective RCTs).
+- **(b) Ethics approval (committee name + approval number)**: Check main text, declarations, and any provided supplementary certificates. Confirmed lack of ethics approval or approval date contradicting study timeline → `FATAL`; ethics approval stated in text (or certificate attached) but committee name or approval number omitted in text → `MAJOR` (or `VERIFY` if certificate is pending confirmation).
+- **(c) Informed consent**: Confirmed absence of informed consent → `FATAL`; statement omitted in text without clear contradiction → `MAJOR` (flag for author confirmation/addition).
+- **(d) Clinical trial registration number**: Check both presence and timing (prospective registration before first participant enrollment). Confirmed retrospective/unregistered prospective RCT → `FATAL`; registered but number omitted in text or registration timing/primary-outcome consistency unverifiable → `MAJOR` / `VERIFY`.
 
 ## Checklist 2 — Non-Trial Clinical Study (`A4.2`)
 
 - **(a) Declaration of Helsinki**: Missing → `ADVISORY` (0 pts, list missing item).
-- **(b) Ethics approval + Informed consent**: Requires committee name + approval number. If ethics approval or consent is waived, the Manuscript must state the waiver reason; evaluate plausibility (reasonable waivers include retrospective studies with no extra burden, de-identified privacy-protected records, public-interest non-commercial research, or prior admission broad research consent). Missing approval/consent with no valid waiver → `FATAL`; vague/incomplete approval number → `MAJOR`.
+- **(b) Ethics approval + Informed consent**: Requires committee name + approval number. If ethics approval or consent is waived, the Manuscript must state the waiver reason; evaluate plausibility (reasonable waivers include retrospective studies with no extra burden, de-identified privacy-protected records, public-interest non-commercial research, or prior admission broad research consent). Confirmed missing approval/consent with no valid waiver (or timeline contradiction) → `FATAL`; stated as approved/waived but missing approval number or incomplete details → `MAJOR` (or `VERIFY` when supplementary documentation is needed).
 
 ## Checklist 3 — Animal Research (`A4.3`)
 

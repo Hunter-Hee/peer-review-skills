@@ -48,6 +48,8 @@ SEVERITY_META = {
     "VERIFY": ("待人工核实", "92400E"),
 }
 
+TOOL_VERSION = "v1.1.0"
+
 FONT_ZH = "Microsoft YaHei"
 FONT_EN = "Calibri"
 
@@ -292,8 +294,12 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
 
     if score_summary and "processed_findings" in score_summary:
         findings = score_summary["processed_findings"]
-        total_score = score_summary.get("total_score", 0)
+        total_score = score_summary.get("total_score")
+        is_partial = bool(score_summary.get("is_partial_review"))
+        ceiling_applied = bool(score_summary.get("ceiling_applied"))
+        ceiling_reason = score_summary.get("ceiling_reason")
         risk_tier = score_summary.get("risk_tier", "中风险")
+        recommendation = score_summary.get("recommendation") or ""
         axis_scores = score_summary.get("axis_scores", {})
         sev_counts = score_summary.get("severity_counts", {})
         fatal_findings = score_summary.get("fatal_findings", [])
@@ -301,7 +307,11 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
     else:
         findings = payload.get("findings") or []
         total_score = payload.get("total_score", 0)
+        is_partial = bool(payload.get("is_partial_review"))
+        ceiling_applied = bool(payload.get("ceiling_applied"))
+        ceiling_reason = payload.get("ceiling_reason")
         risk_tier = payload.get("risk_tier", "中风险")
+        recommendation = payload.get("recommendation") or ""
         axis_scores = payload.get("axis_scores", {})
         sev_counts = payload.get("severity_counts", {})
         fatal_findings = [f for f in findings if (f.get("severity") or "").upper() == "FATAL" and not f.get("deduplicated")]
@@ -322,6 +332,7 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
     if meta.get("manuscript_name"):
         subtitle_bits.append(f"原稿文件：{meta['manuscript_name']}")
     subtitle_bits.append(f"报告日期：{meta.get('report_date') or datetime.date.today().isoformat()}")
+    subtitle_bits.append(f"质检工具 {TOOL_VERSION}")
     body_parts.append(
         _para(
             _run(" · ".join(subtitle_bits), size_half_pt=18, color="6B7280"),
@@ -345,24 +356,38 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
         profile_rows.append(["输入方式说明", meta["input_mode_note"]])
     body_parts.append(_table(["项目", "内容"], profile_rows, [2000, 7600], keep_together=True))
 
-    # Section 2: Executive evaluation
+    # Section 2: Executive evaluation (Recommendation & Risk first, then reference score)
     body_parts.append(_h1("二、综合评估"))
-    risk_color = "B91C1C" if "高风险" in risk_tier else ("C2410C" if "中风险" in risk_tier else "15803D")
-    risk_fill = "FEF2F2" if "高风险" in risk_tier else ("FFF7ED" if "中风险" in risk_tier else "F0FDF4")
-    summary_line = (
-        f"总分 {total_score} / 100 分｜综合风险评级：{risk_tier}\n"
+    risk_color = "B91C1C" if "高风险" in risk_tier else ("C2410C" if ("中风险" in risk_tier or is_partial) else "15803D")
+    risk_fill = "FEF2F2" if "高风险" in risk_tier else ("FFF7ED" if ("中风险" in risk_tier or is_partial) else "F0FDF4")
+
+    summary_lines = []
+    if recommendation:
+        summary_lines.append(f"处理建议：{recommendation}")
+    if is_partial or total_score is None:
+        summary_lines.append(f"核查范围：本次为局部核查（不计算整稿总分）｜当前风险评级：{risk_tier}")
+    else:
+        score_label = f"参考总分 {total_score} / 100 分"
+        if ceiling_reason:
+            score_label += f"（{ceiling_reason}）"
+        summary_lines.append(f"{score_label}｜综合风险评级：{risk_tier}")
+    summary_lines.append(
         f"唯一问题统计：致命缺陷 {sev_counts.get('FATAL', 0)} 项｜"
         f"重大问题 {sev_counts.get('MAJOR', 0)} 项｜"
         f"常规问题 {sev_counts.get('MINOR', 0)} 项｜"
         f"编辑提示 {sev_counts.get('ADVISORY', 0)} 项｜"
         f"待人工核实 {sev_counts.get('VERIFY', 0)} 项"
     )
-    body_parts.append(_callout("综合结论", summary_line, risk_fill, risk_color, risk_color, keep_next=True))
+    body_parts.append(_callout("综合结论", "\n".join(summary_lines), risk_fill, risk_color, risk_color, keep_next=True))
 
     score_rows: list[list[str]] = []
     for axis in AXIS_ORDER:
         info = axis_scores.get(axis, {})
+        cov = info.get("coverage", "checked")
         axis_items = [f for f in findings if f.get("axis") == axis and not f.get("deduplicated")]
+        if cov == "not_checked":
+            score_rows.append([AXIS_CN[axis], "未纳入", "—", "本次未纳入核查"])
+            continue
         if axis == "references":
             score_str = "仅记录不扣分"
             ded_str = "0"
@@ -377,11 +402,18 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
             c = sum(1 for x in axis_items if (x.get("severity") or "").upper() == sev_key)
             if c:
                 cnt_bits.append(f"{SEVERITY_META[sev_key][0]} {c} 项")
-        overview = "、".join(cnt_bits) if cnt_bits else "未发现明显问题"
+        if cnt_bits:
+            overview = "、".join(cnt_bits)
+        else:
+            overview = "部分核查未见明显异常" if cov == "partial" else "未发现明显问题"
         score_rows.append([AXIS_CN[axis], score_str, ded_str, overview])
 
-    total_ded = 100 - int(total_score)
-    score_rows.append(["合计", f"{total_score} / 100", f"-{total_ded}" if total_ded else "0", risk_tier])
+    if is_partial or total_score is None:
+        score_rows.append(["合计", "局部核查", "—", risk_tier])
+    else:
+        total_ded = 100 - int(total_score)
+        total_label = f"{total_score} / 100（封顶）" if ceiling_applied else f"{total_score} / 100"
+        score_rows.append(["合计", total_label, f"-{total_ded}" if total_ded else "0", risk_tier])
     body_parts.append(_table(["质检维度", "得分 / 满分", "扣分", "问题概况"], score_rows, [3450, 1450, 750, 3950], keep_together=True))
 
     if fatal_findings:
@@ -421,6 +453,13 @@ def build_document_xml(payload: dict, score_summary: dict | None) -> str:
 
     for axis in AXIS_ORDER:
         info = axis_scores.get(axis, {})
+        cov = info.get("coverage", "checked")
+        if cov == "not_checked":
+            body_parts.append(_h2(f"{AXIS_CN[axis]}（未纳入本次核查）"))
+            body_parts.append(
+                _para(_run("本次任务未纳入该维度核查。", size_half_pt=19, color="6B7280"), space_before=20, space_after=60)
+            )
+            continue
         if axis == "references":
             sec_title = f"{AXIS_CN[axis]}（仅记录不扣分）"
         else:

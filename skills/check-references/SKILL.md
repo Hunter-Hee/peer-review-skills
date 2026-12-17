@@ -18,8 +18,9 @@ Consult `review-standards` for Evidence Anchor rules.
    - `uncited_in_text`: listed in References but never cited (`MINOR`).
    - `out_of_order_first_appearance`: first appearance not strictly sequential (`MINOR`).
    - `duplicate_references`: same DOI or duplicate entry (`MINOR`).
-3. **Report all retraction & reliability alerts** from `retracted_alerts` and `online_results`:
-   - Any reference flagged as Retracted or Expression of Concern by CrossRef or PubMed → record Finding with `"is_retracted_ref": true`, citing exact `Ref [N]`, `[Pxxx]` where it is cited, DOI/PMID, and retraction note.
+3. **Report all retraction & reliability alerts** from `retracted_alerts`, `notice_alerts`, and `online_counts`:
+   - Report exact verification coverage from `online_counts` (verified, failed, unattempted, abstracts fetched) in plain Chinese — never claim full verification when `failed > 0` or `unattempted > 0`.
+   - Distinguish **retracted original papers** (`publication_status: "retracted_publication"`, set `"is_retracted_ref": true`; if the Manuscript is explicitly discussing the retraction event itself rather than relying on its results, also set `"is_discussing_retraction_only": true`) from **retraction notices** (`retraction_notice`) and **Expressions of Concern** (`expression_of_concern`, from `notice_alerts`, tag `VERIFY` / `ADVISORY` without mislabeling as a retracted study).
    - Flag preprints that already have a formal published version, or clearly outdated clinical guidelines/epidemiological stats when newer editions exist (`ADVISORY`).
    - Flag abnormal self-citation or single-journal/single-author clustering (`ADVISORY`).
 4. **Audit misattribution (`误引`) using fetched PubMed abstracts**:

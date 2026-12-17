@@ -11,6 +11,7 @@ Zero third-party dependencies (Python 3 standard library only).
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import re
 import shutil
@@ -62,14 +63,27 @@ def _read_comments(zf: zipfile.ZipFile) -> dict[str, str]:
 
 def _extract_paragraph_text(p_elem: ET.Element, rels: dict[str, str], comments: dict[str, str]) -> tuple[str, list[str]]:
     """Extract paragraph text ignoring tracked deletions (w:del), keeping insertions (w:ins),
-    and collecting embedded image targets."""
+    preserving numeric Word superscripts as ^{...}, and collecting embedded image targets."""
     parts: list[str] = []
     images: list[str] = []
+    sup_num_re = re.compile(r"^\d+(?:\s*[-–—,;\s]\s*\d+)*$")
+
+    def _is_superscript_run(r_elem: ET.Element) -> bool:
+        rpr = r_elem.find("w:rPr", NS)
+        if rpr is None:
+            return False
+        va = rpr.find("w:vertAlign", NS)
+        return va is not None and va.attrib.get(_tag(W_NS, "val"), "").lower() == "superscript"
 
     def walk(node: ET.Element) -> None:
         tag = node.tag
         if tag == _tag(W_NS, "del"):
             return
+        if tag == _tag(W_NS, "r") and _is_superscript_run(node):
+            run_txt = "".join(t.text or "" for t in node.findall(".//w:t", NS)).strip()
+            if run_txt and sup_num_re.match(run_txt):
+                parts.append(f"^{{{run_txt}}}")
+                return
         if tag == _tag(W_NS, "t"):
             if node.text:
                 parts.append(node.text)
@@ -317,39 +331,91 @@ def _unpack_single_docx(docx_path: Path, out_dir: Path, md_filename: str = "manu
     }
 
 
-def _pick_main_and_supp(input_path: Path) -> tuple[Path, list[Path]]:
+def _suggest_file_role(p: Path) -> str:
+    name = p.name
+    stem = p.stem
+    if "同行评审质检报告" in stem or "质检报告" in stem:
+        return "ignore_old_report"
+    if re.search(r"(response|rebuttal|reply|cover[_\s-]?letter)", stem, re.IGNORECASE):
+        return "response_letter"
+    if re.search(r"(supp|appendix|table[_\s-]*s|fig[_\s-]*s|additional)", stem, re.IGNORECASE):
+        return "supplementary_candidate"
+    if p.suffix.lower() == ".docx":
+        return "manuscript_candidate"
+    return "supplementary_or_other"
+
+
+def _scan_folder(folder: Path) -> list[dict]:
+    files = sorted([p for p in folder.iterdir() if p.is_file() and not p.name.startswith("~$")])
+    out = []
+    for p in files:
+        st = p.stat()
+        mtime = datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
+        out.append({
+            "name": p.name,
+            "size_bytes": st.st_size,
+            "modified_at": mtime,
+            "suggested_role": _suggest_file_role(p),
+        })
+    return out
+
+
+def _resolve_inputs(
+    input_path: Path, main_name: str | None, supp_names: list[str] | None
+) -> tuple[Path | None, list[Path], list[dict] | None]:
     if input_path.is_file():
         if input_path.suffix.lower() != ".docx":
             raise ValueError(f"Expected a .docx file, got: {input_path}")
-        return input_path, []
+        return input_path, [], None
 
     if not input_path.is_dir():
         raise FileNotFoundError(f"Input path not found: {input_path}")
 
-    docx_files = sorted(
-        [p for p in input_path.iterdir() if p.is_file() and p.suffix.lower() == ".docx" and not p.name.startswith("~$")]
-    )
-    if not docx_files:
-        raise FileNotFoundError(f"No .docx files found in directory: {input_path}")
+    all_files = sorted([p for p in input_path.iterdir() if p.is_file() and not p.name.startswith("~$")])
+    if not all_files:
+        raise FileNotFoundError(f"No files found in directory: {input_path}")
 
-    supp_kw = re.compile(r"(supp|appendix|table\s*s|fig\s*s|additional)", re.IGNORECASE)
-    non_supp = [p for p in docx_files if not supp_kw.search(p.stem)]
-    candidates = non_supp if non_supp else docx_files
-    main_docx = max(candidates, key=lambda p: p.stat().st_size)
-    other_files = sorted(
-        [p for p in input_path.iterdir() if p.is_file() and p != main_docx and not p.name.startswith("~$")]
-    )
-    return main_docx, other_files
+    # Single-file folder containing a .docx: unpack directly without bothering the user
+    if not main_name and len(all_files) == 1 and all_files[0].suffix.lower() == ".docx":
+        return all_files[0], [], None
+
+    # Multi-file folder without explicit user confirmation: pause and return inventory
+    if not main_name:
+        return None, [], _scan_folder(input_path)
+
+    main_docx = (input_path / main_name).resolve()
+    if not main_docx.is_file() or main_docx.suffix.lower() != ".docx":
+        raise FileNotFoundError(f"Confirmed --main .docx not found in {input_path}: {main_name}")
+
+    supp_files: list[Path] = []
+    for s in (supp_names or []):
+        sp = (input_path / s).resolve()
+        if not sp.is_file():
+            raise FileNotFoundError(f"Confirmed --supp file not found in {input_path}: {s}")
+        if sp != main_docx:
+            supp_files.append(sp)
+    return main_docx, supp_files, None
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Unpack a manuscript .docx (or folder) for peer-review QA.")
-    parser.add_argument("input_path", help="Path to a .docx file or a folder containing the main .docx + supplementary files.")
+    parser.add_argument("input_path", help="Path to a .docx file or a folder containing manuscript + supplementary files.")
+    parser.add_argument("--main", help="Confirmed main manuscript filename inside input_path folder.")
+    parser.add_argument("--supp", nargs="*", help="Confirmed supplementary filenames inside input_path folder.")
     parser.add_argument("--out-dir", help="Optional output working directory (defaults to OS temp directory).")
     args = parser.parse_args()
 
     input_path = Path(args.input_path).resolve()
-    main_docx, supp_files = _pick_main_and_supp(input_path)
+    main_docx, supp_files, scan_files = _resolve_inputs(input_path, args.main, args.supp)
+
+    if scan_files is not None:
+        print(json.dumps({
+            "status": "needs_confirmation",
+            "folder": str(input_path),
+            "message": "Multiple files found in folder. Confirm which file is the main manuscript (--main) and which are supplementary files (--supp) before running QA.",
+            "files": scan_files,
+        }, ensure_ascii=False, indent=2))
+        return 0
 
     if args.out_dir:
         work_dir = Path(args.out_dir).resolve()

@@ -21,6 +21,10 @@ Two input modes are supported:
   ```bash
   python "<peer_review_skill_dir>/scripts/unpack_docx.py" "<input_path>"
   ```
+  - If `<input_path>` is a folder with multiple files, the script returns `"status": "needs_confirmation"` with the file list (name, size, modified time, suggested role). **Pause the workflow immediately** — ask the user once to confirm which file is the current main manuscript, which are supplementary materials, and which (e.g. older drafts, response letters, previous QA reports) to skip. Then re-run with explicit confirmation:
+    ```bash
+    python "<peer_review_skill_dir>/scripts/unpack_docx.py" "<input_path>" --main "<main_filename>" --supp "<supp1>" "<supp2>"
+    ```
   Read `<work_dir>/inventory.json`. Output `.docx` report path will be `<original_docx_dir>/<source_stem>_同行评审质检报告.docx`.
 - **Mode B — Chat-attached manuscript pages (user dragged a `.docx` into chat and the UI rendered page images without exposing a local path)**:
   Do **not** block the user, and **never mislabel the upload as a "PDF"** (describe it neutrally as `"上传稿件（共 N 页）"`). Proceed with all four Axes using the uploaded pages, transcribe the reference list into a temp `manuscript.md` so `audit_references.py` still runs online CrossRef/PubMed verification, and set the output `.docx` path to `<current_workspace>/<concise_manuscript_stem>_同行评审质检报告.docx`. Include a gentle 1-line tip at the end of the chat summary noting that pasting the local `.docx` path next time enables lossless XML table/image parsing and co-located report output.
@@ -44,7 +48,7 @@ Launch all four subagents **in parallel** so each runs in its own isolated conte
 
 ### 4. Compute deterministic 100-point score
 
-Merge the four Axes' standardized Finding JSON arrays into `<work_dir>/findings.json` and run:
+Merge the four Axes' standardized Finding JSON arrays into `<work_dir>/findings.json` (wrapping as `{"findings": [...], "axis_coverage": {"methodology": "checked", "data-integrity": "checked", "results-claims": "checked", "references": "checked"}}`; mark any skipped Axis `"not_checked"` or `"partial"` if the user requested a scoped check) and run:
 
 ```bash
 python "<peer_review_skill_dir>/scripts/score_review.py" "<work_dir>/findings.json"
@@ -65,7 +69,8 @@ Save **only** this `.docx` report (`<原稿文件名>_同行评审质检报告.d
 ### 6. Output compact chat summary
 
 Display a concise **10–15 line** jargon-free Chinese summary in the chat:
-- 稿件类型、100 分制总分（附 3 个计分维度得分）、综合风险评级
+- 核心处理建议与综合风险评级（如有封顶线原因或局部核查限制，首行直接说明）
+- 稿件类型、100 分制参考总分（附 3 个计分维度得分；局部核查不输出整稿总分）
 - 唯一问题统计（致命缺陷 / 重大问题 / 常规问题 / 编辑提示 / 待人工核实）
 - Top 3 最关键问题（优先列出致命缺陷与撤稿引文）
 - Word 质检报告的本地文件路径链接（`<原稿文件名>_同行评审质检报告.docx`）

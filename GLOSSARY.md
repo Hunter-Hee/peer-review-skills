@@ -49,8 +49,16 @@ A canonical short topic slug attached to a Finding (e.g., `sample-size-insuffici
 _Avoid_: Issue ID, tag, group
 
 **Fatal Override**:
-The rule that any `FATAL` Finding forces the overall risk rating to High Risk regardless of the numerical 100-point total.
+The rule that any `FATAL` Finding forces the overall risk rating to High Risk and caps the total score at `59 / 100`.
 _Avoid_: Hard fail, auto-reject, red flag
+
+**Score Ceiling**:
+The deterministic severity-based cap applied by `score_review.py` so small issues never score lower than major or fatal flaws (`MINOR` total capped at `-10` → `90–100 Low Risk`; `1–2 MAJOR` or retracted paper cited as evidence → `≤84 Medium Risk`; `3–5 MAJOR` → `≤74 Medium Risk`; `≥6 MAJOR` or `≥1 FATAL` → `≤59 High Risk`).
+_Avoid_: Penalty cap, artificial limit, hard clamp
+
+**Axis Coverage**:
+The explicit per-Axis execution status (`checked`, `partial`, or `not_checked`) passed into `score_review.py` so scoped/partial reviews never award full marks to skipped Axes or emit an overall 100-point total.
+_Avoid_: Scope flag, completion bit
 
 **QA Report**:
 The final Simplified Chinese Word document (`<manuscript_stem>_同行评审质检报告.docx`) rendered by `export_docx.py` in a fixed editorial layout with zero internal/programmatic jargon, saved beside the Manuscript (or in the current workspace when uploaded as chat images) and paired with a compact chat summary.
